@@ -1,0 +1,12 @@
+{
+  "name": "sahb",
+  "version": "0.0.0",
+  "private": true,
+  "description": "سجل السحب — تسجيل سحوبات البطاقات ومطابقتها",
+  "scripts": {
+    "test": "node tests/lib.test.js && node tests/ui.test.js"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.50.0"
+  }
+}
