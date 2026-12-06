@@ -52,8 +52,8 @@ public class MainActivity extends ComponentActivity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/assets/web/index.html";
 
-    // نفس المفتاح العام الذي تثبّته تطبيقات المطوّر الأخرى (دفتري). المفتاح الخاص لا يغادر جهاز المطوّر ولا أسرار GitHub.
-    private static final byte[] UPDATE_KEY = Base64.decode("X9Do+V4qD4izmfyKOK/nHPdsTvptUNRQox9M1qFY/1s=", Base64.DEFAULT);
+    // المفتاح العام لتوقيع معلومات التحديث (خاص بهذا التطبيق). المفتاح الخاص المقابل في سر UPDATE_SIGNING_KEY فقط.
+    private static final byte[] UPDATE_KEY = Base64.decode("2ZeHnsfT7a/1R08D5mWrmZ7aGIZUV+ENGL06x7ZvUJg=", Base64.DEFAULT);
 
     private WebView web;
     private WebView pdfWeb; // خفي، لإنشاء ملفات PDF
