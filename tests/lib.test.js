@@ -42,8 +42,8 @@ t('add keeps entry order and totals', () => {
   const d = s.day('2026-12-05');
   assert.deepStrictEqual(d.map(r => r.time), ['12:00', '08:00']); // entry order, not time order
   const tt = L.totals(d);
-  assert.strictEqual(tt.total, 75.5);
-  assert.strictEqual(tt.byBank['بنك القدس'].total, 25.5);
+  assert.strictEqual(tt.byCur.ILS.total, 75.5);
+  assert.strictEqual(tt.byBank['بنك القدس'].byCur.ILS.total, 25.5);
   assert.strictEqual(s.days()[0].date, '2026-12-05');
 });
 t('validation', () => {
@@ -107,5 +107,62 @@ t('xlsx bytes are a zip with the right parts', () => {
   assert.strictEqual(X.crc32(new TextEncoder().encode('123456789')), 0xCBF43926);
   assert.strictEqual(X.serial('2026-12-05'), 46361);
   require('fs').writeFileSync('/tmp/sahb-test.xlsx', b);
+});
+t('typing a time with a number pad', () => {
+  // simulate typing character by character, as the input handler does
+  const type = (s) => { let v = ''; for (const ch of s) v = L.typeTime(v + ch, false); return v; };
+  assert.strictEqual(type('10.33'), '10:33');
+  assert.strictEqual(type('10,33'), '10:33');
+  assert.strictEqual(type('1033'), '10:33');
+  assert.strictEqual(type('930'), '9:30');
+  assert.strictEqual(type('9.30'), '9:30');
+  assert.strictEqual(type('0905'), '09:05');
+  assert.strictEqual(type('2359'), '23:59');
+  assert.strictEqual(type('١٠٫٣٣'), '10:33');
+  assert.strictEqual(type('45'), '4:5');
+  assert.strictEqual(type('.'), '');
+  assert.strictEqual(L.typeTime('10', true), '10');       // deleting does not re-add the colon
+  assert.strictEqual(L.typeTime('10:', true), '10:');
+  for (const s of ['10.33', '1033', '930', '9.30', '0905']) assert.ok(L.parseTime(type(s)), s);
+  assert.strictEqual(L.parseTime(type('10.33')), '10:33');
+});
+t('name matching ignores diacritics and hamza forms', () => {
+  assert.strictEqual(L.normName('أَحمد'), L.normName('احمد'));
+  assert.strictEqual(L.normName('إبراهيم'), L.normName('ابراهيم'));
+  assert.strictEqual(L.normName('  فاطمة  '), L.normName('فاطمه'));
+});
+t('currencies: per-record, never summed together', () => {
+  const s = L.createStore(mem()); s.load();
+  assert.strictEqual(s.add(f({ amount: '100' })).rec.cur, 'ILS');           // default
+  assert.strictEqual(s.add(f({ amount: '50', cur: 'USD' })).rec.cur, 'USD');
+  s.add(f({ amount: '25.5', cur: 'USD', bank: 'بنك القدس' }));
+  assert.strictEqual(s.add(f({ cur: 'XXX' })).rec.cur, 'ILS');              // unknown → default
+  const t = L.totals(s.day('2026-12-05'));
+  assert.deepStrictEqual(t.curOrder, ['ILS', 'USD']);
+  assert.strictEqual(t.byCur.USD.total, 75.5);
+  assert.strictEqual(t.byCur.ILS.total, 200);
+  assert.strictEqual(t.byBank['بنك القدس'].byCur.USD.total, 25.5);
+  assert.strictEqual(s.days()[0].byCur.USD.count, 2);
+  // editing the currency
+  const r = s.day('2026-12-05')[0];
+  assert.strictEqual(s.update(r.id, f({ amount: '100', cur: 'JOD' })).rec.cur, 'JOD');
+});
+t('optional note', () => {
+  const s = L.createStore(mem()); s.load();
+  assert.strictEqual(s.add(f()).rec.note, '');
+  const r = s.add(f({ note: '  دفعة   أولى ' })).rec;
+  assert.strictEqual(r.note, 'دفعة أولى');
+  assert.strictEqual(s.add(f({ note: 'x'.repeat(201) })).field, 'note');
+  assert.strictEqual(s.update(r.id, f({ note: '' })).rec.note, '');
+});
+t('older data (no currency, symbol setting) opens as shekel', () => {
+  const io = mem();
+  io.write('main', JSON.stringify({ v: 1, settings: { theme: 'dark', currency: '₪' },
+    records: [{ id: 'a', n: 1, name: 'قديم', bank: 'بنك فلسطين', amount: 10, time: '10:00', date: '2026-12-05' }] }));
+  const s = L.createStore(io); s.load();
+  assert.strictEqual(s.book().settings.currency, 'ILS');
+  assert.strictEqual(s.get('a').cur, 'ILS');
+  assert.strictEqual(s.get('a').note, '');
+  assert.strictEqual(L.totals(s.day('2026-12-05')).byCur.ILS.total, 10);
 });
 console.log(n + ' tests passed');

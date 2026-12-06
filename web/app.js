@@ -24,9 +24,15 @@
 
   /* ───────────── helpers ───────────── */
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function cur() { return store.book().settings.currency || ''; }
-  function money(n) { return '<span class="num">' + esc(L.fmtMoney(n)) + '</span> ' + esc(cur()); }
-  function moneyText(n) { return L.fmtMoney(n) + (cur() ? ' ' + cur() : ''); }
+  function defCur() { return L.normCur(store.book().settings.currency); }
+  function sym(c) { return L.curInfo(c).sym; }
+  function money(n, c) { return '<span class="num">' + esc(L.fmtMoney(n)) + '</span> ' + esc(sym(c || defCur())); }
+  function moneyText(n, c) { return L.fmtMoney(n) + ' ' + sym(c || defCur()); }
+  /** one line per currency: "5,600.5 ₪" / "300 $" */
+  function sums(o, sep) {
+    if (!o.curOrder.length) return money(0, defCur());
+    return o.curOrder.map(function (c) { return '<span class="tl">' + money(o.byCur[c].total, c) + '</span>'; }).join(sep || '');
+  }
   function $(sel, root) { return (root || APP).querySelector(sel); }
 
   var ICON = {
@@ -75,10 +81,10 @@
     var recs = store.day(S.day), t = L.totals(recs);
     var h = topToday() + bannerHtml();
     h += '<div class="stats"><div class="stat"><small>عدد السحوبات</small><b class="num">' + t.count + '</b></div>' +
-      '<div class="stat hero"><small>إجمالي المبلغ</small><b>' + money(t.total) + '</b></div></div>';
+      '<div class="stat hero"><small>إجمالي المبلغ</small><b class="' + (t.curOrder.length > 1 ? 'multi' : '') + '">' + sums(t) + '</b></div></div>';
     if (t.order.length) {
       h += '<div class="banks">' + t.order.map(function (b) {
-        return '<div class="bank"><small>' + esc(b) + ' · ' + t.byBank[b].count + '</small><b>' + money(t.byBank[b].total) + '</b></div>';
+        return '<div class="bank"><small>' + esc(b) + ' · ' + t.byBank[b].count + '</small><b>' + sums(t.byBank[b]) + '</b></div>';
       }).join('') + '</div>';
     }
     if (!recs.length) {
@@ -87,8 +93,9 @@
       h += '<div class="sec"><span>السحوبات بترتيب الإضافة</span><span>اضغط على سحب لتعديله</span></div><div class="list">';
       recs.forEach(function (r, i) {
         h += '<button class="row" data-act="edit" data-id="' + esc(r.id) + '"><span class="seq num">' + (i + 1) + '</span>' +
-          '<span class="main"><b>' + esc(r.name) + '</b><small>' + esc(r.bank) + '</small></span>' +
-          '<span class="amt">' + money(r.amount) + '<small class="num">' + esc(r.time) + '</small></span></button>';
+          '<span class="main"><b>' + esc(r.name) + '</b><small>' + esc(r.bank) + '</small>' +
+          (r.note ? '<small class="note">' + esc(r.note) + '</small>' : '') + '</span>' +
+          '<span class="amt">' + money(r.amount, r.cur) + '<small class="num">' + esc(r.time) + '</small></span></button>';
       });
       h += '</div>';
     }
@@ -105,11 +112,11 @@
       if (m !== month) {
         if (open) h += '</div>';
         var mt = L.totals(store.range(m + '-01', m + '-31'));
-        h += '<div class="sec"><span>' + esc(L.monthName(d.date) + ' ' + d.date.slice(0, 4)) + '</span><span>' + mt.count + ' سحب · ' + money(mt.total) + '</span></div><div class="list">';
+        h += '<div class="sec"><span>' + esc(L.monthName(d.date) + ' ' + d.date.slice(0, 4)) + '</span><span>' + mt.count + ' سحب · ' + sums(mt, ' + ') + '</span></div><div class="list">';
         month = m; open = true;
       }
       h += '<button class="row" data-act="openday" data-d="' + d.date + '"><span class="main"><b>' + esc(L.dayName(d.date)) + ' · <span class="num">' + d.date + '</span></b><small>' + d.count + ' سحب</small></span>' +
-        '<span class="amt">' + money(d.total) + '</span></button>';
+        '<span class="amt">' + sums(d) + '</span></button>';
     });
     return h + (open ? '</div>' : '');
   }
@@ -136,7 +143,7 @@
       h += '<div class="two"><div class="field"><label>من</label><input class="inp" type="date" id="exp-from" value="' + esc(S.exp.from) + '"></div>' +
         '<div class="field"><label>إلى</label><input class="inp" type="date" id="exp-to" value="' + esc(S.exp.to) + '"></div></div>';
     }
-    h += '<div class="sum"><span>' + esc(r.label) + '</span><b>' + t.count + ' سحب · ' + money(t.total) + '</b></div>';
+    h += '<div class="sum"><span>' + esc(r.label) + '</span><b>' + t.count + ' سحب · ' + sums(t, ' + ') + '</b></div>';
     h += '<div class="btns"><button class="btn pri" data-act="exp-pick" data-v="xlsx"' + (t.count ? '' : ' disabled style="opacity:.5"') + '>ملف Excel</button>' +
       '<button class="btn sec" data-act="exp-pick" data-v="pdf"' + (t.count ? '' : ' disabled style="opacity:.5"') + '>ملف PDF</button></div>';
     h += '<p style="color:var(--muted);font-size:14px">يُحفظ الملف في الجوال، ويمكنك أيضاً مشاركته مباشرة (واتساب وغيره).' + (t.count ? '' : ' لا توجد سحوبات في هذه المدة.') + '</p></div>';
@@ -150,7 +157,8 @@
       [['auto', 'تلقائي'], ['light', 'فاتح'], ['dark', 'داكن']].map(function (x) {
         return '<button data-act="theme" data-v="' + x[0] + '" class="' + (st.theme === x[0] ? 'on' : '') + '">' + x[1] + '</button>';
       }).join('') + '</div></div>' +
-      '<div class="it"><span>رمز العملة<small>يظهر بجانب المبالغ</small></span><input class="inp" id="cur" style="width:90px;text-align:center" maxlength="8" value="' + esc(st.currency) + '"></div></div>';
+      '<div class="it"><span>العملة الافتراضية<small>تُختار عند فتح نموذج جديد، وتغيّرها لكل سحب من النموذج نفسه</small></span><select class="inp" id="cur" style="width:130px">' +
+      L.CURRENCIES.map(function (c) { return '<option value="' + c.code + '"' + (L.normCur(st.currency) === c.code ? ' selected' : '') + '>' + esc(c.sym + ' ' + c.name) + '</option>'; }).join('') + '</select></div></div>';
     h += '<div class="h3">البنوك</div><div class="set">';
     b.banks.forEach(function (x) {
       var hid = b.hidden.indexOf(x) >= 0;
@@ -189,21 +197,39 @@
     var selBank = r ? r.bank : (store.book().settings.lastBank || '');
     if (banks.indexOf(selBank) < 0) selBank = '';
     var date = r ? r.date : S.day;
-    var names = store.names().slice(0, 60);
+    S.formCur = r ? L.normCur(r.cur) : (sh.cur || defCur());
     return '<div class="scrim" data-act="scrim"><div class="sheet" role="dialog" aria-label="' + (edit ? 'تعديل سحب' : 'إضافة سحب') + '"><div class="grab"></div>' +
       '<h2>' + (edit ? 'تعديل السحب' : 'إضافة سحب') + '</h2>' +
-      '<div class="field"><label for="f-name">اسم صاحب البطاقة</label><input class="inp" id="f-name" list="names" autocomplete="off" value="' + esc(r ? r.name : '') + '"></div>' +
-      '<datalist id="names">' + names.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' +
+      '<div class="field"><label for="f-name">اسم صاحب البطاقة</label><input class="inp" id="f-name" autocomplete="off" value="' + esc(r ? r.name : '') + '"></div>' +
+      '<div class="sugg" id="f-sugg"></div>' +
       '<div class="field"><label for="f-bank">البنك</label><select class="inp" id="f-bank"><option value="">اختر البنك…</option>' +
       banks.map(function (b) { return '<option' + (b === selBank ? ' selected' : '') + ' value="' + esc(b) + '">' + esc(b) + '</option>'; }).join('') +
       '<option value="__other">بنك آخر…</option></select></div>' +
       '<div class="field hide" id="f-other-w"><input class="inp" id="f-other" placeholder="اسم البنك" maxlength="60"></div>' +
-      '<div class="two"><div class="field"><label for="f-amount">المبلغ المسحوب' + (cur() ? ' (' + esc(cur()) + ')' : '') + '</label><input class="inp num" id="f-amount" inputmode="decimal" autocomplete="off" value="' + (r ? esc(String(r.amount)) : '') + '"></div>' +
-      '<div class="field"><label for="f-time">وقت السحب <button class="linkbtn" data-act="now" type="button">الآن</button></label><input class="inp num" id="f-time" inputmode="numeric" autocomplete="off" placeholder="14:30" maxlength="5" value="' + (r ? esc(r.time) : '') + '"></div></div>' +
+      '<div class="two"><div class="field"><label for="f-amount">المبلغ المسحوب</label><input class="inp num" id="f-amount" inputmode="decimal" autocomplete="off" value="' + (r ? esc(String(r.amount)) : '') + '"></div>' +
+      '<div class="field"><label for="f-time">وقت السحب <button class="linkbtn" data-act="now" type="button">الآن</button></label><input class="inp num" id="f-time" inputmode="decimal" autocomplete="off" placeholder="14:30" maxlength="5" value="' + (r ? esc(r.time) : '') + '"></div></div>' +
+      '<div class="seg cur" id="f-cur" role="group" aria-label="العملة">' + L.CURRENCIES.map(function (c) {
+        return '<button type="button" data-act="pick-cur" data-c="' + c.code + '" class="' + (c.code === S.formCur ? 'on' : '') + '"><b>' + esc(c.sym) + '</b> ' + esc(c.name) + '</button>';
+      }).join('') + '</div>' +
       '<div class="field"><label for="f-date">التاريخ</label><input class="inp" type="date" id="f-date" value="' + date + '"></div>' +
+      '<div class="field"><label for="f-note">ملاحظات (اختياري)</label><input class="inp" id="f-note" maxlength="200" autocomplete="off" value="' + esc(r ? r.note : '') + '"></div>' +
       '<div class="err" id="f-err" role="alert"></div>' +
       '<div class="btns"><button class="btn pri" data-act="save">' + (edit ? 'حفظ التعديل' : 'حفظ') + '</button>' +
       (edit ? '<button class="btn danger" data-act="del" data-id="' + esc(r.id) + '">' + ICON.trash + 'حذف</button>' : '<button class="btn sec" data-act="save-more">حفظ وإضافة آخر</button>') + '</div></div></div>';
+  }
+
+  /** saved names that match what is being typed, shown in the flow under the field (never over it) */
+  function updateSugg() {
+    var box = $('#f-sugg'), inp = $('#f-name');
+    if (!box || !inp) return;
+    var q = L.normName(inp.value), out = [];
+    store.names().some(function (n) {
+      var k = L.normName(n);
+      if (k === q) return false;
+      if (!q || k.indexOf(q) >= 0) out.push(n);
+      return out.length >= 4;
+    });
+    box.innerHTML = out.map(function (n) { return '<button type="button" class="chip" data-act="pick-name" data-n="' + esc(n) + '">' + esc(n) + '</button>'; }).join('');
   }
 
   function dialogHtml() {
@@ -239,7 +265,7 @@
   function readForm() {
     var bank = $('#f-bank').value;
     if (bank === '__other') bank = $('#f-other').value.trim();
-    return { name: $('#f-name').value, bank: bank, amount: $('#f-amount').value, time: $('#f-time').value, date: $('#f-date').value };
+    return { name: $('#f-name').value, bank: bank, amount: $('#f-amount').value, time: $('#f-time').value, date: $('#f-date').value, cur: S.formCur, note: $('#f-note').value };
   }
 
   function saveForm(more) {
@@ -252,7 +278,7 @@
     }
     if (!res.ok) {
       $('#f-err').textContent = res.error;
-      ['name', 'bank', 'amount', 'time', 'date'].forEach(function (k) {
+      ['name', 'bank', 'amount', 'time', 'date', 'note'].forEach(function (k) {
         var el = $('#f-' + k); if (el) el.classList.toggle('bad', k === res.field);
       });
       var focus = $('#f-' + (res.field === 'bank' ? 'bank' : res.field)); if (focus) focus.focus();
@@ -261,7 +287,7 @@
     store.setSetting('lastBank', res.rec.bank);
     S.day = res.rec.date;
     if (more && !edit) {
-      S.sheet = { mode: 'add' };
+      S.sheet = { mode: 'add', cur: res.rec.cur };   // keep the chosen currency for the next one
       toast('تمت الإضافة. أضف سحباً آخر');
       var nm = $('#f-name'); if (nm) nm.focus();
       return;
@@ -276,7 +302,7 @@
     if (!r) return;
     S.dialog = {
       title: 'حذف هذا السحب؟',
-      msg: r.name + ' · ' + moneyText(r.amount) + ' · ' + r.time + '. لا يمكن التراجع عن الحذف.',
+      msg: r.name + ' · ' + moneyText(r.amount, r.cur) + ' · ' + r.time + '. لا يمكن التراجع عن الحذف.',
       ok: 'نعم، احذف', danger: true,
       run: function () {
         store.remove(id);
@@ -290,42 +316,58 @@
   /* ───────────── export ───────────── */
   function rowsFor(recs) {
     var rows = [[{ v: 'الرقم', t: 'head' }, { v: 'التاريخ', t: 'head' }, { v: 'اليوم', t: 'head' }, { v: 'الوقت', t: 'head' },
-      { v: 'اسم صاحب البطاقة', t: 'head' }, { v: 'البنك', t: 'head' }, { v: 'المبلغ' + (cur() ? ' (' + cur() + ')' : ''), t: 'head' }]];
+      { v: 'اسم صاحب البطاقة', t: 'head' }, { v: 'البنك', t: 'head' }, { v: 'المبلغ', t: 'head' }, { v: 'العملة', t: 'head' }, { v: 'ملاحظات', t: 'head' }]];
     recs.forEach(function (r, i) {
-      rows.push([i + 1, { v: r.date, t: 'date' }, L.dayName(r.date), r.time, r.name, r.bank, { v: r.amount, t: 'money' }]);
+      var c = L.normCur(r.cur);
+      rows.push([i + 1, { v: r.date, t: 'date' }, L.dayName(r.date), r.time, r.name, r.bank, { v: r.amount, t: 'money' }, L.curInfo(c).sym + ' ' + L.curInfo(c).name, r.note || '']);
     });
     var tot = L.totals(recs);
     rows.push([]);
-    rows.push([null, null, null, null, { v: 'الإجمالي', t: 'bold' }, { v: tot.count + ' سحب', t: 'bold' }, { v: tot.total, t: 'boldMoney' }]);
+    tot.curOrder.forEach(function (c, i) {
+      rows.push([null, null, null, null, { v: i === 0 ? 'الإجمالي' : '', t: 'bold' }, { v: tot.byCur[c].count + ' سحب', t: 'bold' }, { v: tot.byCur[c].total, t: 'boldMoney' }, { v: L.curInfo(c).sym + ' ' + L.curInfo(c).name, t: 'bold' }]);
+    });
     return rows;
   }
 
   function buildXlsxBytes(recs) {
     var tot = L.totals(recs);
-    var sum = [[{ v: 'البنك', t: 'head' }, { v: 'عدد السحوبات', t: 'head' }, { v: 'المبلغ' + (cur() ? ' (' + cur() + ')' : ''), t: 'head' }]];
-    tot.order.forEach(function (b) { sum.push([b, tot.byBank[b].count, { v: tot.byBank[b].total, t: 'money' }]); });
-    sum.push([{ v: 'الإجمالي', t: 'bold' }, { v: tot.count, t: 'bold' }, { v: tot.total, t: 'boldMoney' }]);
+    var sum = [[{ v: 'البنك', t: 'head' }, { v: 'عدد السحوبات', t: 'head' }, { v: 'المبلغ', t: 'head' }, { v: 'العملة', t: 'head' }]];
+    tot.order.forEach(function (b) {
+      var o = tot.byBank[b];
+      o.curOrder.forEach(function (c, i) { sum.push([i === 0 ? b : '', o.byCur[c].count, { v: o.byCur[c].total, t: 'money' }, L.curInfo(c).sym + ' ' + L.curInfo(c).name]); });
+    });
+    tot.curOrder.forEach(function (c, i) {
+      sum.push([{ v: i === 0 ? 'الإجمالي' : '', t: 'bold' }, { v: tot.byCur[c].count, t: 'bold' }, { v: tot.byCur[c].total, t: 'boldMoney' }, { v: L.curInfo(c).sym + ' ' + L.curInfo(c).name, t: 'bold' }]);
+    });
     return X.build([
-      { name: 'السحوبات', cols: [8, 14, 12, 10, 30, 28, 16], freeze: 1, rows: rowsFor(recs) },
-      { name: 'مجاميع البنوك', cols: [32, 16, 16], freeze: 1, rows: sum }
+      { name: 'السحوبات', cols: [8, 14, 12, 10, 30, 28, 16, 14, 34], freeze: 1, rows: rowsFor(recs) },
+      { name: 'مجاميع البنوك', cols: [32, 16, 16, 14], freeze: 1, rows: sum }
     ]);
   }
 
   function pdfHtml(recs, r) {
-    var tot = L.totals(recs), c = cur();
+    var tot = L.totals(recs);
     function td(x, cls) { return '<td' + (cls ? ' class="' + cls + '"' : '') + '>' + esc(x) + '</td>'; }
+    function cn(c) { return L.curInfo(c).sym + ' ' + L.curInfo(c).name; }
     var body = recs.map(function (x, i) {
-      return '<tr>' + td(i + 1, 'n') + td(x.date, 'n') + td(L.dayName(x.date)) + td(x.time, 'n') + td(x.name) + td(x.bank) + td(L.fmtMoney(x.amount), 'n') + '</tr>';
+      return '<tr>' + td(i + 1, 'n') + td(x.date, 'n') + td(L.dayName(x.date)) + td(x.time, 'n') + td(x.name) + td(x.bank) + td(L.fmtMoney(x.amount) + ' ' + sym(x.cur), 'n') + td(x.note || '') + '</tr>';
     }).join('');
-    var banks = tot.order.map(function (b) { return '<tr>' + td(b) + td(tot.byBank[b].count, 'n') + td(L.fmtMoney(tot.byBank[b].total), 'n') + '</tr>'; }).join('');
+    var totRows = tot.curOrder.map(function (c, i) {
+      return '<tr class="tot"><td colspan="6">' + (i === 0 ? 'الإجمالي' : '') + ' (' + tot.byCur[c].count + ' سحب)</td><td class="n">' + esc(L.fmtMoney(tot.byCur[c].total) + ' ' + sym(c)) + '</td><td>' + esc(cn(c)) + '</td></tr>';
+    }).join('');
+    var banks = tot.order.map(function (b) {
+      var o = tot.byBank[b];
+      return '<tr>' + td(b) + td(o.count, 'n') + td(o.curOrder.map(function (c) { return L.fmtMoney(o.byCur[c].total) + ' ' + sym(c); }).join('  +  '), 'n') + '</tr>';
+    }).join('');
+    var head = tot.curOrder.map(function (c) { return L.fmtMoney(tot.byCur[c].total) + ' ' + sym(c); }).join(' + ');
     return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>' +
       'body{font:13px/1.6 Tahoma,"Segoe UI","Noto Sans Arabic",Arial,sans-serif;color:#222;margin:0;padding:14mm}' +
       'h1{font-size:20px;margin:0 0 2px}p{margin:0 0 12px;color:#555}table{width:100%;border-collapse:collapse;margin-bottom:16px}' +
       'th{background:#f2c66e;text-align:center;padding:6px;border:1px solid #c9a24a}td{padding:5px 6px;border:1px solid #ccc}' +
       'td.n{text-align:center;direction:ltr}tr:nth-child(even) td{background:#faf6ec}.tot td{font-weight:700;background:#f2c66e}h2{font-size:15px;margin:10px 0 6px}' +
-      '</style></head><body><h1>كشف سحوبات البطاقات</h1><p>' + esc(r.label) + ' · ' + tot.count + ' سحب · الإجمالي ' + esc(L.fmtMoney(tot.total) + (c ? ' ' + c : '')) + '</p>' +
-      '<table><thead><tr><th>#</th><th>التاريخ</th><th>اليوم</th><th>الوقت</th><th>اسم صاحب البطاقة</th><th>البنك</th><th>المبلغ' + (c ? ' (' + esc(c) + ')' : '') + '</th></tr></thead><tbody>' + body +
-      '<tr class="tot"><td colspan="6">الإجمالي</td><td class="n">' + esc(L.fmtMoney(tot.total)) + '</td></tr></tbody></table>' +
+      '</style></head><body><h1>كشف سحوبات البطاقات</h1><p>' + esc(r.label) + ' · ' + tot.count + ' سحب · الإجمالي ' + esc(head) + '</p>' +
+      '<table><thead><tr><th>#</th><th>التاريخ</th><th>اليوم</th><th>الوقت</th><th>اسم صاحب البطاقة</th><th>البنك</th><th>المبلغ</th><th>ملاحظات</th></tr></thead><tbody>' + body +
+      totRows + '</tbody></table>' +
       '<h2>مجاميع البنوك</h2><table><thead><tr><th>البنك</th><th>عدد السحوبات</th><th>المبلغ</th></tr></thead><tbody>' + banks + '</tbody></table></body></html>';
   }
 
@@ -431,6 +473,11 @@
       case 'save': saveForm(false); break;
       case 'save-more': saveForm(true); break;
       case 'now': $('#f-time').value = L.nowHM(); break;
+      case 'pick-cur':
+        S.formCur = el.getAttribute('data-c');
+        APP.querySelectorAll('#f-cur button').forEach(function (b) { b.classList.toggle('on', b === el); });
+        break;
+      case 'pick-name': $('#f-name').value = el.getAttribute('data-n'); updateSugg(); $('#f-amount').focus(); break;
       case 'del': confirmDelete(el.getAttribute('data-id')); break;
       case 'dlg-ok': if (S.dialog && S.dialog.run) S.dialog.run(); break;
       case 'dlg-no': S.dialog = null; render(); break;
@@ -459,7 +506,7 @@
     if (t.id === 'jump' && L.parseISO(t.value)) { S.day = t.value; render(); }
     else if (t.id === 'exp-from' || t.id === 'exp-to') { S.exp[t.id === 'exp-from' ? 'from' : 'to'] = t.value; render(); }
     else if (t.id === 'f-bank') { $('#f-other-w').classList.toggle('hide', t.value !== '__other'); if (t.value === '__other') $('#f-other').focus(); }
-    else if (t.id === 'cur') { store.setSetting('currency', t.value.trim().slice(0, 8)); toast('تم الحفظ'); }
+    else if (t.id === 'cur') { store.setSetting('currency', L.normCur(t.value)); toast('تم الحفظ'); }
     else if (t.id === 'restore' && t.files && t.files[0]) { restoreFrom(t.files[0]); t.value = ''; }
   });
 
@@ -467,10 +514,11 @@
     var t = e.target;
     if (t.classList && t.classList.contains('bad')) t.classList.remove('bad');
     if (t.id === 'f-time') {
-      // type 1430 → 14:30
-      var d = t.value.replace(/[٠-٩]/g, function (c) { return String(c.charCodeAt(0) - 0x0660); }).replace(/[^\d]/g, '').slice(0, 4);
-      if (t.value.indexOf(':') < 0 && d.length >= 3) t.value = d.length === 3 ? d[0] + ':' + d.slice(1) : d.slice(0, 2) + ':' + d.slice(2);
+      // number pad: 10.33 / 1033 / 930 → 10:33 / 10:33 / 9:30
+      var v = L.typeTime(t.value, !!(e.inputType && e.inputType.indexOf('delete') === 0));
+      if (v !== t.value) t.value = v;
     }
+    if (t.id === 'f-name') updateSugg();
   });
 
   APP.addEventListener('keydown', function (e) {

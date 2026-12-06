@@ -121,3 +121,14 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .hide{display:none!important}
 input[type=date],input[type=time]{text-align:center}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* v0.2: suggestions sit in the page flow under the name field, never over it */
+.sugg{display:flex;flex-wrap:wrap;gap:8px;margin:-4px 0 12px}
+.sugg:empty{display:none}
+.sugg .chip{height:36px;color:var(--text);cursor:pointer}
+.seg.cur{margin:0 0 12px}
+.seg.cur button{height:44px;font-size:14px;padding:0 2px;white-space:nowrap}
+.seg.cur button b{font-size:16px}
+.tl{display:block}
+.stat.hero b.multi{font-size:.8em;line-height:1.35}
+.row .main small.note{display:block;color:var(--muted);font-size:12px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}

@@ -33,6 +33,9 @@ const DEMO = [
       await page.click('.fab'); await page.fill('#f-name', n); await page.selectOption('#f-bank', b);
       await page.fill('#f-amount', a); await page.fill('#f-time', t); await page.click('[data-act=save]');
     }
+    await page.click('.fab'); await page.fill('#f-name', 'ليلى صالح'); await page.selectOption('#f-bank', 'البنك العربي');
+    await page.fill('#f-amount', '300'); await page.fill('#f-time', '16.20'); await page.click('#f-cur [data-c=USD]');
+    await page.fill('#f-note', 'سحب بالدولار'); await page.click('[data-act=save]');
     await page.waitForTimeout(2800);
     await page.screenshot({ path: `${OUT}/day-${scheme}.png` });
     await page.click('.fab'); await page.fill('#f-name', 'نور الدين'); await page.selectOption('#f-bank', 'بنك القدس');

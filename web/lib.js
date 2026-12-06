@@ -21,6 +21,53 @@
   var MONTHS = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول',
     'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
 
+  var CURRENCIES = [
+    { code: 'ILS', sym: '₪', name: 'شيكل' },
+    { code: 'USD', sym: '$', name: 'دولار' },
+    { code: 'JOD', sym: 'د.أ', name: 'دينار' },
+    { code: 'EUR', sym: '€', name: 'يورو' }
+  ];
+  function curInfo(code) {
+    for (var i = 0; i < CURRENCIES.length; i++) if (CURRENCIES[i].code === code) return CURRENCIES[i];
+    return CURRENCIES[0];
+  }
+  /** accepts a code ("USD") or an old-style symbol ("₪", "$"); anything else → ILS */
+  function normCur(c) {
+    c = String(c == null ? '' : c).trim();
+    for (var i = 0; i < CURRENCIES.length; i++) if (CURRENCIES[i].code === c.toUpperCase() || CURRENCIES[i].sym === c) return CURRENCIES[i].code;
+    return 'ILS';
+  }
+
+  function toLatinDigits(t) {
+    return String(t == null ? '' : t)
+      .replace(/[٠-٩]/g, function (c) { return String(c.charCodeAt(0) - 0x0660); })
+      .replace(/[۰-۹]/g, function (c) { return String(c.charCodeAt(0) - 0x06F0); });
+  }
+
+  /** Live formatting while the user types a time with a number pad: 10.33 → 10:33, 1033 → 10:33, 930 → 9:30. */
+  function typeTime(raw, deleting) {
+    var t = toLatinDigits(raw);
+    var sep = /[.:,٫\s]/.exec(t);
+    if (sep) {
+      var h = t.slice(0, sep.index).replace(/\D/g, '').slice(0, 2);
+      var m = t.slice(sep.index + 1).replace(/\D/g, '').slice(0, 2);
+      return h ? h + ':' + m : '';
+    }
+    var d = t.replace(/\D/g, '').slice(0, 4);
+    if (d.length <= 1) return d;
+    if (d.length === 2) return +d <= 23 ? (deleting ? d : d + ':') : d[0] + ':' + d[1];
+    if (d.length === 3) return d[0] + ':' + d.slice(1);
+    return d.slice(0, 2) + ':' + d.slice(2);
+  }
+
+  /** for matching typed names against saved ones: ignores diacritics, hamza forms, ta marbuta, case */
+  function normName(s) {
+    return String(s == null ? '' : s).toLowerCase()
+      .replace(/[\u064B-\u0652\u0640]/g, '')
+      .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+      .replace(/\s+/g, ' ').trim();
+  }
+
   function pad(n) { return (n < 10 ? '0' : '') + n; }
 
   function isoOf(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
@@ -93,22 +140,38 @@
     if (name.length > 80) return { ok: false, error: 'الاسم طويل جداً', field: 'name' };
     if (!bank) return { ok: false, error: 'اختر البنك', field: 'bank' };
     if (isNaN(amount)) return { ok: false, error: 'اكتب مبلغاً صحيحاً أكبر من صفر', field: 'amount' };
+    var note = String(f.note == null ? '' : f.note).replace(/\s+/g, ' ').trim();
+    if (note.length > 200) return { ok: false, error: 'الملاحظة طويلة (الحد 200 حرفاً)', field: 'note' };
     var tm = parseTime(f.time);
     if (!tm) return { ok: false, error: 'اكتب وقت السحب', field: 'time' };
     if (!parseISO(f.date)) return { ok: false, error: 'التاريخ غير صحيح', field: 'date' };
-    return { ok: true, rec: { name: name, bank: bank, amount: amount, time: tm, date: f.date } };
+    return { ok: true, rec: { name: name, bank: bank, amount: amount, cur: normCur(f.cur), time: tm, date: f.date, note: note } };
   }
 
+  function round2(n) { return Math.round(n * 100) / 100; }
+
+  /** Amounts in different currencies are never added together: every sum is kept per currency. */
   function totals(records) {
-    var out = { count: 0, total: 0, byBank: {}, order: [] };
+    var out = { count: 0, byCur: {}, curOrder: [], byBank: {}, order: [] };
+    function add(o, c, a) {
+      var x = o.byCur[c];
+      if (!x) { x = o.byCur[c] = { count: 0, total: 0 }; o.curOrder.push(c); }
+      x.count++; x.total = round2(x.total + a);
+    }
     records.forEach(function (r) {
+      var c = normCur(r.cur);
       out.count++;
-      out.total = Math.round((out.total + r.amount) * 100) / 100;
+      add(out, c, r.amount);
       var b = out.byBank[r.bank];
-      if (!b) { b = out.byBank[r.bank] = { count: 0, total: 0 }; out.order.push(r.bank); }
+      if (!b) { b = out.byBank[r.bank] = { count: 0, byCur: {}, curOrder: [] }; out.order.push(r.bank); }
       b.count++;
-      b.total = Math.round((b.total + r.amount) * 100) / 100;
+      add(b, c, r.amount);
     });
+    function byList(o) {
+      o.curOrder.sort(function (x, y) { return CURRENCIES.indexOf(curInfo(x)) - CURRENCIES.indexOf(curInfo(y)); });
+    }
+    byList(out);
+    out.order.forEach(function (k) { byList(out.byBank[k]); });
     return out;
   }
 
@@ -117,7 +180,7 @@
      JSON document; the previous copy is kept as a fallback when the main file is damaged. */
   var VERSION = 1;
 
-  function emptyBook() { return { v: VERSION, banks: DEFAULT_BANKS.slice(), hidden: [], records: [], settings: { theme: 'auto', currency: '₪' }, seq: 0 }; }
+  function emptyBook() { return { v: VERSION, banks: DEFAULT_BANKS.slice(), hidden: [], records: [], settings: { theme: 'auto', currency: 'ILS' }, seq: 0 }; }
 
   function sanitizeBook(b) {
     var out = emptyBook();
@@ -134,7 +197,7 @@
     if (Array.isArray(b.hidden)) out.hidden = b.hidden.filter(function (x) { return out.banks.indexOf(x) >= 0; });
     if (b.settings && typeof b.settings === 'object') {
       if (['auto', 'light', 'dark'].indexOf(b.settings.theme) >= 0) out.settings.theme = b.settings.theme;
-      if (typeof b.settings.currency === 'string' && b.settings.currency.length <= 8) out.settings.currency = b.settings.currency;
+      if (typeof b.settings.currency === 'string') out.settings.currency = normCur(b.settings.currency);
       if (typeof b.settings.lastBank === 'string' && b.settings.lastBank.length <= 60) out.settings.lastBank = b.settings.lastBank;
     }
     if (Array.isArray(b.records)) {
@@ -239,11 +302,11 @@
       /** [{date, count, total}] newest day first */
       days: function () {
         var m = {};
-        book.records.forEach(function (r) {
-          var d = m[r.date] || (m[r.date] = { date: r.date, count: 0, total: 0 });
-          d.count++; d.total = Math.round((d.total + r.amount) * 100) / 100;
+        book.records.forEach(function (r) { (m[r.date] || (m[r.date] = [])).push(r); });
+        return Object.keys(m).sort().reverse().map(function (k) {
+          var t = totals(m[k]);
+          return { date: k, count: t.count, byCur: t.byCur, curOrder: t.curOrder };
         });
-        return Object.keys(m).sort().reverse().map(function (k) { return m[k]; });
       },
       names: function () {
         var seen = {}, out = [];
@@ -290,6 +353,7 @@
   return {
     DEFAULT_BANKS: DEFAULT_BANKS, DAYS: DAYS, MONTHS: MONTHS,
     pad: pad, isoOf: isoOf, todayISO: todayISO, nowHM: nowHM, parseISO: parseISO, addDays: addDays,
+    CURRENCIES: CURRENCIES, curInfo: curInfo, normCur: normCur, typeTime: typeTime, normName: normName,
     dayName: dayName, monthName: monthName, dateLabel: dateLabel,
     parseAmount: parseAmount, parseTime: parseTime, fmtMoney: fmtMoney, validTime: validTime,
     checkRecord: checkRecord, totals: totals, emptyBook: emptyBook, sanitizeBook: sanitizeBook,
